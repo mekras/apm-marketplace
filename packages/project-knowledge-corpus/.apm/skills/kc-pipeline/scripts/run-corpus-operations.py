@@ -144,6 +144,7 @@ ADAPTER_OPERATIONS = {"probe", "index", "fetch", "verify", "authorize"}
 AGENT_ADAPTER = "agent"
 LEGACY_MANUAL_ADAPTER = "manual"
 TRANSFER_POLICIES = {"apply_now", "propose_only"}
+AGENT_INDEX_PROCESSING_FIELDS = {"workflow_stage", "item_contract_version"}
 DEFAULT_TECHNICAL_INDEX_FIELDS = {
     "content_hash",
     "hash",
@@ -160,17 +161,15 @@ DEFAULT_TECHNICAL_INDEX_FIELDS = {
     "last_checked_at",
     "retrieved_at",
     "path",
-    "workflow_stage",
     "processing_scope",
-}
+} | AGENT_INDEX_PROCESSING_FIELDS
 PROCESSING_INDEX_FIELDS = {
     "path",
-    "workflow_stage",
     "processing_scope",
     "checked_by",
     "retrieved_at",
     "last_checked_at",
-}
+} | AGENT_INDEX_PROCESSING_FIELDS
 # Изменение только этих полей утверждения не требует повторного анализа влияния.
 STATEMENT_PROCESSING_FIELDS = {
     "processing_status",
@@ -527,6 +526,12 @@ def load_operations(path: Path | None) -> dict[str, Any]:
 
 
 def validate_operation_extensions(data: dict[str, Any]) -> None:
+    operational_check = data.get("operational_check")
+    if operational_check is not None:
+        policy = operational_check.get("policy") if isinstance(operational_check, dict) else None
+        if not isinstance(policy, str) or not policy.strip():
+            raise OperationsError("operational_check должен задавать строковый policy.")
+        relative_path(policy, "operational_check.policy")
     transfer_policy = data.get("transfer_policy")
     if transfer_policy is not None:
         if not isinstance(transfer_policy, dict):
@@ -1654,14 +1659,22 @@ def validate_finding_source_units(
         raise OperationsError(f"Находка {finding['id']} не связана с дельтой источника.")
     if finding.get("source") != delta["source_id"]:
         raise OperationsError(f"Источник находки {finding['id']} не совпадает с source_delta.source_id.")
-    if not set(delta["categories"]) <= {"added", "changed", "removed", "unchanged", "technical_only"}:
+    categories = ("added", "changed", "removed", "unchanged", "technical_only")
+    if not set(delta["categories"]) <= set(categories):
         raise OperationsError(f"Находка {finding['id']} содержит неизвестную категорию дельты.")
     category_ids = {
         unit_id for category in delta["categories"]
         for unit_id in source_delta.get(category, []) if isinstance(unit_id, str)
     }
-    if not set(delta["unit_ids"]) <= category_ids:
-        raise OperationsError(f"Находка {finding['id']} ссылается на единицы вне текущей дельты источника.")
+    if mismatched := sorted(set(delta["unit_ids"]) - category_ids):
+        details = []
+        for unit_id in mismatched:
+            actual = ", ".join(category for category in categories if unit_id in source_delta.get(category, []))
+            details.append(f"{unit_id}: {actual or 'нет в дельте'}")
+        raise OperationsError(
+            f"Находка {finding['id']} не соответствует текущей дельте источника {delta['source_id']}. "
+            f"Указаны категории {', '.join(delta['categories'])}. Ожидается: {', '.join(details)}."
+        )
     sync = index_sync or {}
     observation = sync.get("observations", {}).get(delta["source_id"], {})
     current = observation.get("units", sync.get("after", {}).get(delta["source_id"], {}))
@@ -3227,7 +3240,7 @@ def scoped_file_manifest(root: Path, scopes: list[str]) -> dict[str, str]:
     manifest: dict[str, str] = {}
     for raw_scope in scopes:
         scope = resolve_inside(root, raw_scope, "agent_route.write_scope")
-        if scope.is_symlink() or (scope.exists() and not scope.is_dir()):
+        if scope != root / raw_scope or (scope.exists() and not scope.is_dir()):
             raise OperationsError("agent_route.write_scope должен указывать на каталог внутри проекта.")
         if not scope.exists():
             continue
@@ -3244,7 +3257,7 @@ def scoped_file_manifest(root: Path, scopes: list[str]) -> dict[str, str]:
 
 def validate_source_observation(value: Any) -> dict[str, Any]:
     """Validate upstream navigation evidence, independently of local write paths."""
-    if not isinstance(value, dict) or value.get("complete") not in {True, False}:
+    if not isinstance(value, dict) or not isinstance(value.get("complete"), bool):
         raise OperationsError(
             "Наблюдение источника отсутствует или не указывает охват: требуется observation.complete: true или false."
         )
@@ -3269,19 +3282,63 @@ def validate_source_observation(value: Any) -> dict[str, Any]:
     return canonical_data(value)
 
 
+def requires_source_observation(source: CorpusSource, strategy: Any) -> bool:
+    return strategy == "external_reference" or (strategy == "index_only" and source.adapter == AGENT_ADAPTER)
+
+
+def agent_index_content_digest(snapshot: dict[str, Any]) -> str:
+    # These fields belong to downstream processing, not to the observed source.
+    return snapshot_digest({
+        unit_id: {
+            key: value
+            for key, value in flatten_values(record).items()
+            if key.removeprefix("_item_card.") not in AGENT_INDEX_PROCESSING_FIELDS
+        }
+        for unit_id, record in snapshot.items()
+    })
+
+
+def agent_index_checkpoint_matches(
+    root: Path,
+    source: CorpusSource,
+    snapshot: dict[str, Any],
+    changed_paths: set[str],
+    checkpoint: dict[str, Any],
+    previous_observation: dict[str, Any] | None,
+    normalized_names: tuple[str, ...],
+) -> bool:
+    if (
+        checkpoint["index_hash"] != agent_index_content_digest(snapshot)
+        or checkpoint["baseline_observation_hash"] != snapshot_digest(previous_observation)
+    ):
+        return False
+    processing_paths = {repo_relative(root, source.source_dir / "items.yml")}
+    artifact_names = (*INDEX_GUARD_UNIT_FILES, *(name for name in normalized_names if PurePosixPath(name).name == name))
+    for record in snapshot.values():
+        unit_path = record.get("path")
+        if isinstance(unit_path, str):
+            unit_dir = source.source_dir / relative_path(unit_path, "path единицы")
+            for name in artifact_names:
+                processing_paths.add(repo_relative(root, unit_dir / name))
+    return changed_paths <= processing_paths
+
+
 def validate_agent_index_evidence(
     root: Path,
     source: CorpusSource,
-    evidence_path: Path,
+    data: Any,
+    evidence_path: str,
     run_id: str,
-    before: dict[str, dict[str, Any]],
-    after: dict[str, dict[str, Any]],
+    before: dict[str, Any],
+    after: dict[str, Any],
     previous_observation: dict[str, Any] | None = None,
-    comparison_base: dict[str, dict[str, Any]] | None = None,
+    comparison_base: dict[str, Any] | None = None,
+    *,
+    captured_before: dict[str, Any] | None = None,
+    current_manifest: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    data = load_yaml(evidence_path)
     if not isinstance(data, dict) or data.get("contract_version") not in {1, 2}:
-        raise OperationsError(f"Свидетельство агентного индекса {repo_relative(root, evidence_path)} имеет неподдерживаемый договор.")
+        raise OperationsError(f"Свидетельство агентного индекса {evidence_path} имеет неподдерживаемый договор.")
     if data.get("run_id") != run_id or data.get("source_id") != source.source_id:
         raise OperationsError("Свидетельство агентного индекса не связано с текущим проходом и источником.")
     if data.get("source_locator") != source.locator or data.get("operation") != "index":
@@ -3296,7 +3353,6 @@ def validate_agent_index_evidence(
     changed = data.get("changed_paths")
     if (
         not isinstance(checked, list)
-        or not checked
         or not all(isinstance(path, str) and path for path in checked)
         or not isinstance(changed, list)
         or not all(isinstance(path, str) and path for path in changed)
@@ -3310,31 +3366,30 @@ def validate_agent_index_evidence(
     after_data = data.get("after")
     if not isinstance(before_data, dict) or not isinstance(after_data, dict):
         raise OperationsError("Свидетельство агентного индекса должно содержать снимки before и after.")
-    # До обновления законны два состояния: локальный индекс и база сравнения
-    # прохода; они различаются, когда база пришла из отслеживаемого слоя.
-    accepted_before = {snapshot_digest(before.get(source.source_id, {}))}
-    if comparison_base is not None:
-        accepted_before.add(snapshot_digest(comparison_base.get(source.source_id, {})))
+    if captured_before is not None:
+        accepted_before = {captured_before["snapshot_hash"]}
+    else:
+        # Ранее начатый проход мог использовать локальный индекс или переносимую базу.
+        accepted_before = {snapshot_digest(before)}
+        if comparison_base is not None:
+            accepted_before.add(snapshot_digest(comparison_base))
     if before_data.get("snapshot_hash") not in accepted_before:
-        raise OperationsError("Хэш before в свидетельстве агентного индекса не совпадает с последним успешным снимком.")
-    actual_after = after.get(source.source_id, {})
-    if after_data.get("snapshot_hash") != snapshot_digest(actual_after):
+        raise OperationsError("Хэш before в свидетельстве агентного индекса не совпадает с исходным снимком.")
+    after_hash = snapshot_digest(after)
+    if after_data.get("snapshot_hash") != after_hash:
         raise OperationsError("Хэш after в свидетельстве агентного индекса не совпадает с текущим индексом источника.")
     before_paths = before_data.get("paths")
     after_paths = after_data.get("paths")
     if not isinstance(before_paths, dict) or not isinstance(after_paths, dict):
         raise OperationsError("Снимки агентного индекса должны содержать хэши проверенных путей.")
-    actual_manifest = scoped_file_manifest(root, allowed_scope)
+    actual_manifest = scoped_file_manifest(root, allowed_scope) if current_manifest is None else current_manifest
     if after_paths != actual_manifest or set(checked) != set(actual_manifest):
         raise OperationsError("after-карта агентного индекса не является полной проверяемой картой write_scope.")
     if not all(value is None or isinstance(value, str) for value in before_paths.values()):
         raise OperationsError("before-карта агентного индекса содержит некорректные хэши.")
-    if not all(isinstance(value, str) for value in after_paths.values()):
-        raise OperationsError("after-карта агентного индекса содержит некорректные хэши.")
-    actual_changed = {
-        path for path in set(before_paths) | set(after_paths)
-        if before_paths.get(path) != after_paths.get(path)
-    }
+    if captured_before is not None and before_paths != captured_before["paths"]:
+        raise OperationsError("before-карта агентного индекса не совпадает с картой начала прохода.")
+    actual_changed = changed_fingerprint_paths(before_paths, after_paths)
     if set(changed) != actual_changed:
         raise OperationsError("changed_paths агентного индекса не совпадает с различиями before/after.")
     status = data.get("result")
@@ -3342,7 +3397,7 @@ def validate_agent_index_evidence(
         raise OperationsError(
             "Свидетельство агентного индекса должно иметь результат changed, no_change или unavailable."
         )
-    snapshots_differ = before.get(source.source_id, {}) != actual_after
+    snapshots_differ = before != after if captured_before is None else captured_before["snapshot_hash"] != after_hash
     if status == "unavailable":
         # Unavailability describes this environment, not the source: it needs
         # repeated attempts and must leave the index untouched.
@@ -3351,7 +3406,7 @@ def validate_agent_index_evidence(
         if snapshots_differ or changed:
             raise OperationsError("unavailable не допускает изменения индекса источника.")
         return {
-            "path": repo_relative(root, evidence_path),
+            "path": evidence_path,
             "source_id": source.source_id,
             "run_id": run_id,
             "result": status,
@@ -3366,6 +3421,8 @@ def validate_agent_index_evidence(
     observation = None
     if data.get("contract_version") == 2:
         observation = validate_source_observation(data.get("observation"))
+        if previous_observation and previous_observation["scope"] != observation["scope"]:
+            raise OperationsError("Область observation.scope изменилась. Для сопоставления сохраните прежнюю область наблюдения, изменение договора выполните через kc-setup.")
         previous_units = (previous_observation or {}).get("units", {})
         if observation["complete"]:
             observation_changed = observation["units"] != previous_units
@@ -3377,7 +3434,7 @@ def validate_agent_index_evidence(
     if status == "no_change" and (snapshots_differ or changed):
         raise OperationsError("no_change требует эквивалентные снимки и пустой changed_paths.")
     return {
-        "path": repo_relative(root, evidence_path),
+        "path": evidence_path,
         "source_id": source.source_id,
         "run_id": run_id,
         "result": status,
@@ -3509,6 +3566,38 @@ def apply_metadata_restoration(entry: dict[str, Any], restoration: dict[str, lis
         )
 
 
+def index_refresh_sources(corpus_root: Path) -> list[CorpusSource]:
+    return [
+        source for source in load_sources(corpus_root)
+        if (source.source_dir / "items.yml").is_file()
+        and source.card.get("refresh_policy", "manual") != "none"
+        and source.card.get("stability", "mutable") != "stable"
+    ]
+
+
+def capture_agent_index_start(
+    root: Path, corpus_root: Path, destination_state: Path,
+) -> dict[str, Any]:
+    sources: dict[str, Any] = {}
+    for source in index_refresh_sources(corpus_root):
+        if source.adapter != AGENT_ADAPTER or not valid_agent_route(root, source):
+            continue
+        scope = valid_agent_write_scope(root, source, source.agent_route["write_scope"])
+        try:
+            if any(destination_state.is_relative_to(root / path) for path in scope):
+                raise OperationsError("Файл состояния прохода находится в write_scope источника.")
+            manifest = scoped_file_manifest(root, scope)
+            observed = source_index_snapshot(corpus_root, source.source_id).get(source.source_id, {})
+        except (OperationsError, OSError) as exc:
+            sources[source.source_id] = {"capture_error": safe_adapter_message(str(exc))}
+            continue
+        sources[source.source_id] = {
+            "source_locator": source.locator, "allowed_write_scope": scope,
+            "before": {"snapshot_hash": snapshot_digest(observed), "paths": manifest},
+        }
+    return {"corpus": repo_relative(root, corpus_root), "sources": sources}
+
+
 def run_index_refresh(
     root: Path,
     corpus_root: Path,
@@ -3519,6 +3608,9 @@ def run_index_refresh(
     run_id: str = "",
     baseline_observations: dict[str, Any] | None = None,
     pre_refresh: dict[str, dict[str, dict[str, Any]]] | None = None,
+    *,
+    agent_index_start: dict[str, Any] | None = None,
+    stored_evidence_path: str = "состояние прохода",
 ) -> tuple[list[AdapterResult], dict[str, Any]]:
     """Refresh provider indexes per source before queues are built and persist their delta.
 
@@ -3530,6 +3622,7 @@ def run_index_refresh(
     definitions = adapter_definitions(operations)
     confirmed = agent_index_confirmed or set()
     evidence_paths = agent_index_evidence or {}
+    source_starts = (agent_index_start or {}).get("sources", {})
     pre_refresh = baseline if pre_refresh is None else pre_refresh
     results: list[AdapterResult] = []
     deltas: list[dict[str, Any]] = []
@@ -3543,14 +3636,8 @@ def run_index_refresh(
     previous_observations = baseline_observations or {}
     observations = canonical_data(previous_observations)
     checked_at = datetime.now(UTC).isoformat()
-    sources = load_sources(corpus_root)
-    refreshable = [
-        source
-        for source in sources
-        if (source.source_dir / "items.yml").is_file()
-        and source.card.get("refresh_policy", "manual") != "none"
-        and source.card.get("stability", "mutable") != "stable"
-    ]
+    refreshable = index_refresh_sources(corpus_root)
+    normalized_names = normalized_artifacts(operations)
     for source in refreshable:
         previous = baseline.get(source.source_id, {})
         local_before = source_index_snapshot(corpus_root, source.source_id).get(source.source_id, {})
@@ -3559,6 +3646,9 @@ def run_index_refresh(
             None if source.adapter in {AGENT_ADAPTER, LEGACY_MANUAL_ADAPTER}
             else capture_source_metadata(source)
         )
+        source_start = source_starts.get(source.source_id, {})
+        explicit_evidence = evidence_paths.get(source.source_id)
+        stored_evidence = source_start.get("evidence") if explicit_evidence is None else None
         try:
             evidence_record: dict[str, Any] | None = None
             if source.adapter in {AGENT_ADAPTER, LEGACY_MANUAL_ADAPTER}:
@@ -3570,31 +3660,58 @@ def run_index_refresh(
                 )
                 if not valid_agent_route(root, source):
                     result = AdapterResult(source.source_id, source.adapter, "index", "invalid-registry", message, ())
-                elif source.source_id not in evidence_paths:
+                elif capture_error := source_start.get("capture_error"):
+                    raise OperationsError(f"Не удалось сохранить исходную карту: {capture_error}")
+                elif explicit_evidence is None and stored_evidence is None:
                     results.append(
                         AdapterResult(
                             source.source_id,
                             source.adapter,
                             "index",
                             "manual-required",
-                            message + " Требуется проверяемое свидетельство, а не один флаг подтверждения.",
+                            message + " Запишите свидетельство через --record-agent-index-evidence.",
                             (),
                         )
                     )
                     agent_pending.append(source.source_id)
                     continue
                 else:
-                    observed = source_index_snapshot(corpus_root)
-                    evidence_record = validate_agent_index_evidence(
-                        root,
-                        source,
-                        evidence_paths[source.source_id],
-                        run_id,
-                        pre_refresh,
-                        observed,
-                        previous_observations.get(source.source_id),
-                        baseline,
-                    )
+                    evidence_data = load_yaml(explicit_evidence) if explicit_evidence is not None else stored_evidence
+                    if source_start and (
+                        source_start["source_locator"] != source.locator
+                        or source_start["allowed_write_scope"] != valid_agent_write_scope(
+                            root, source, source.agent_route["write_scope"]
+                        )
+                    ):
+                        raise OperationsError("Локатор или write_scope источника изменился с начала прохода.")
+                    previous_observation = previous_observations.get(source.source_id)
+                    checkpoint = source_start.get("verified") if stored_evidence is not None else None
+                    if checkpoint:
+                        manifest = scoped_file_manifest(root, stored_evidence["allowed_write_scope"])
+                        changed_paths = changed_fingerprint_paths(stored_evidence["after"]["paths"], manifest)
+                        if not agent_index_checkpoint_matches(
+                            root, source, local_before, changed_paths, checkpoint,
+                            previous_observation, normalized_names,
+                        ):
+                            # Open a new observed index operation, without moving the base of the pass delta.
+                            source_start["before"] = {"snapshot_hash": snapshot_digest(local_before), "paths": manifest}
+                            del source_start["verified"]
+                            del source_start["evidence"]
+                            raise OperationsError("После записи свидетельства изменились входы обновления индекса.")
+                        evidence_record = checkpoint["record"]
+                    else:
+                        evidence_record = validate_agent_index_evidence(
+                            root,
+                            source,
+                            evidence_data,
+                            repo_relative(root, explicit_evidence) if explicit_evidence is not None else stored_evidence_path,
+                            run_id,
+                            pre_refresh.get(source.source_id, {}),
+                            local_before,
+                            previous_observation,
+                            previous,
+                            captured_before=source_start.get("before"),
+                        )
                     if evidence_record["result"] == "unavailable":
                         evidence_records.append(evidence_record)
                         result = AdapterResult(
@@ -3657,9 +3774,7 @@ def run_index_refresh(
             if result.status in ADAPTER_SUCCESS_STATUSES["index"]:
                 after_source = source_index_snapshot(corpus_root, source.source_id).get(source.source_id, {})
                 strategy = source.card.get("storage_strategy")
-                requires_observation = strategy == "external_reference" or (
-                    strategy == "index_only" and source.adapter == AGENT_ADAPTER
-                )
+                requires_observation = requires_source_observation(source, strategy)
                 partial = result.status == "partial"
                 if requires_observation and result.observation is None:
                     raise OperationsError(
@@ -3750,6 +3865,9 @@ def run_index_refresh(
             results.append(result)
         except OperationsError as exc:
             message = safe_adapter_message(str(exc))
+            if stored_evidence is not None:
+                agent_pending.append(source.source_id)
+                message += " Агенту нужно перепроверить источник и снова записать свидетельство."
             result = AdapterResult(source.source_id, source.adapter, "index", "fetch-error", message, ())
             results.append(result)
             failed_attempts.append({"source_id": source.source_id, "operation": "index", "error": message})
@@ -4168,6 +4286,13 @@ def read_run_state(path: Path) -> dict[str, Any] | None:
         raise OperationsError(f"Состояние прохода {path} содержит неизвестную transfer_policy.")
     if data.get("index_sync") is not None and not isinstance(data.get("index_sync"), dict):
         raise OperationsError(f"Состояние прохода {path} содержит неверную index_sync.")
+    agent_index = data.get("agent_index")
+    if agent_index is not None and (
+        not isinstance(agent_index, dict)
+        or not isinstance(agent_index.get("corpus"), str)
+        or not isinstance(agent_index.get("sources"), dict)
+    ):
+        raise OperationsError(f"Состояние прохода {path} содержит неверную agent_index.")
     sync = data.get("index_sync") or {}
     for field in ("observations", "baseline_observations"):
         if field in sync:
@@ -4313,6 +4438,91 @@ def run_state_lock(path: Path) -> Any:
         yield
     finally:
         stream.close()
+
+
+def record_agent_index_evidence(
+    root: Path,
+    corpus_root: Path,
+    destination_state: Path,
+    source_id: str,
+    result: str,
+    note: str,
+    observation_path: Path | None,
+    attempts: list[str],
+) -> int:
+    if result not in {"changed", "no_change", "unavailable"}:
+        raise OperationsError("Укажите результат changed, no_change или unavailable.")
+    if (observation_path is not None and result == "unavailable") or (attempts and result != "unavailable"):
+        raise OperationsError("--observation применяется для changed или no_change, --access-attempt — для unavailable.")
+    with run_state_lock(destination_state):
+        state = read_run_state(destination_state)
+        if state is None or state["status"] == "completed":
+            raise OperationsError("Нет незавершённого прохода. Запустите --run-pipeline до обновления индекса.")
+        if state["status"] == "running" or state.get("reason_code") == "executor_identity_unknown":
+            raise OperationsError("Нельзя записать свидетельство при незаконченной попытке. Проверьте --reconcile-state.")
+        agent_index = state.get("agent_index")
+        if agent_index is None:
+            raise OperationsError("У прохода нет исходной карты. Завершите его через --agent-index-evidence либо начните новый проход с отдельным --state до правки индекса.")
+        if agent_index["corpus"] != repo_relative(root, corpus_root):
+            raise OperationsError("Сохранённое состояние агентного индекса относится к другому корпусу.")
+        source = next((entry for entry in index_refresh_sources(corpus_root) if entry.source_id == source_id), None)
+        if source is None or source.adapter != AGENT_ADAPTER or not valid_agent_route(root, source):
+            raise OperationsError(f"У источника {source_id} нет действующего маршрута adapter: agent для операции index.")
+        source_start = agent_index["sources"].get(source_id)
+        if source_start is None:
+            raise OperationsError(f"Для источника {source_id} не сохранена карта до обновления индекса.")
+        if capture_error := source_start.get("capture_error"):
+            raise OperationsError(f"Не удалось сохранить исходную карту источника {source_id}: {capture_error}")
+        scope = valid_agent_write_scope(root, source, source.agent_route["write_scope"])
+        if source_start["source_locator"] != source.locator or source_start["allowed_write_scope"] != scope:
+            raise OperationsError(f"Локатор или write_scope источника {source_id} изменился с начала прохода.")
+        observation = None
+        if observation_path is not None:
+            path = resolve_inside(root, str(observation_path), "Файл наблюдения источника")
+            observation = validate_source_observation(load_yaml(path))
+        strategy = source.card.get("storage_strategy", "snapshot_and_items")
+        if result != "unavailable" and observation is None and requires_source_observation(source, strategy):
+            raise OperationsError("Для этого источника нужен --observation. См. раздел «Наблюдение внешнего источника».")
+        before = source_start["before"]
+        after = source_index_snapshot(corpus_root, source_id).get(source_id, {})
+        manifest = scoped_file_manifest(root, scope)
+        evidence = {
+            "contract_version": 1 if observation is None else 2,
+            "run_id": state["run_id"],
+            "source_id": source_id,
+            "source_locator": source.locator,
+            "operation": "index",
+            "allowed_write_scope": scope,
+            "checked_paths": list(manifest),
+            "changed_paths": sorted(changed_fingerprint_paths(before["paths"], manifest)),
+            "before": before,
+            "after": {"snapshot_hash": snapshot_digest(after), "paths": manifest},
+            "result": result,
+            "note": note.strip(),
+        }
+        if observation is not None:
+            evidence["observation"] = observation
+        if attempts:
+            evidence["attempts"] = attempts
+        baseline_observations = (state.get("index_sync") or {}).get("baseline_observations", {})
+        previous_observation = baseline_observations.get(source_id)
+        record = validate_agent_index_evidence(
+            root, source, evidence, repo_relative(root, destination_state), state["run_id"],
+            {}, after, previous_observation,
+            captured_before=before, current_manifest=manifest,
+        )
+        source_start["evidence"] = evidence
+        source_start.pop("verified", None)
+        if result != "unavailable" and (observation is None or observation["complete"]):
+            source_start["verified"] = {
+                "index_hash": agent_index_content_digest(after),
+                "baseline_observation_hash": snapshot_digest(previous_observation),
+                "record": record,
+            }
+        state["updated_at"] = datetime.now(UTC).isoformat()
+        write_run_state(destination_state, state)
+    print(f"Свидетельство для {source_id} записано в состояние прохода: {repo_relative(root, destination_state)}.")
+    return 0
 
 
 def blocker_codes(queues: dict[str, list[dict[str, str]]]) -> list[str]:
@@ -5010,6 +5220,12 @@ def parse_args() -> argparse.Namespace:
         metavar=("SOURCE_ID", "PATH"),
         help="Проверяемое свидетельство обновления индекса: источник и локальный YAML-путь.",
     )
+    parser.add_argument(
+        "--record-agent-index-evidence", nargs=2, metavar=("SOURCE_ID", "RESULT"),
+        help="Записать свидетельство обновления индекса в состояние текущего прохода. Требует --note.",
+    )
+    parser.add_argument("--observation", type=Path, help="YAML-файл с наблюдением для --record-agent-index-evidence.")
+    parser.add_argument("--access-attempt", action="append", default=[], help="Описание неудачной попытки доступа для результата unavailable. Можно повторять.")
     parser.add_argument("--stage", default="source_sync", help="Стадия проектных команд для --run-commands.")
     parser.add_argument("--run-commands", action="store_true", help="Явно выполнить команды указанной стадии.")
     parser.add_argument("--run-adapters", action="store_true", help="Явно выполнить зарегистрированные адаптеры источников.")
@@ -5054,7 +5270,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--note",
-        help="Необязательный поясняющий текст к ручному закрытию стадии для --complete-global-stage.",
+        help="Пояснение к ручному закрытию стадии или обязательное пояснение к записи свидетельства агентного индекса.",
     )
     parser.add_argument(
         "--max-steps",
@@ -5074,7 +5290,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--operational-policy",
         type=Path,
-        help="Репо-относительный YAML-файл правил подавления для --operational-check.",
+        help="Переопределить operational_check.policy для --operational-check или --run-pipeline.",
     )
     parser.add_argument("--report", type=Path, help="Репо-относительный путь локального отчёта.")
     parser.add_argument(
@@ -5128,14 +5344,34 @@ def main() -> int:
         raise OperationsError("--agent-index-refreshed требует --run-pipeline.")
     if agent_index_evidence_args and not args.run_pipeline:
         raise OperationsError("--agent-index-evidence требует --run-pipeline.")
+    if args.operational_policy and not (args.operational_check or args.run_pipeline):
+        raise OperationsError("--operational-policy требует --operational-check или --run-pipeline.")
+    if args.record_agent_index_evidence is None and (args.observation is not None or args.access_attempt):
+        raise OperationsError("--observation и --access-attempt требуют --record-agent-index-evidence.")
+    if args.record_agent_index_evidence is not None:
+        if any((args.run_pipeline, args.run_commands, args.run_adapters, args.rebuild_indexes,
+                args.reconcile_state, args.complete_global_stage, args.operational_check)):
+            raise OperationsError("--record-agent-index-evidence нельзя совмещать с другими операциями прохода.")
+        if operations_path is None or not args.note or not args.note.strip():
+            raise OperationsError("--record-agent-index-evidence требует --operations и непустой --note.")
+        source_id, result = args.record_agent_index_evidence
+        check_source_admission(root, corpus_root)
+        return record_agent_index_evidence(
+            root, corpus_root, state_path(root, operations, args.state), source_id, result,
+            args.note, args.observation, args.access_attempt,
+        )
     if args.agent_task_evidence and not args.run_pipeline:
         raise OperationsError("--agent-task-evidence требует --run-pipeline.")
     if args.run_pipeline and (args.run_commands or args.run_adapters):
         raise OperationsError("--run-pipeline нельзя совмещать с запуском одной стадии или адаптеров.")
     if args.reconcile_state and (args.run_pipeline or args.run_commands or args.run_adapters):
         raise OperationsError("--reconcile-state нельзя совмещать с запуском операций.")
-    if args.operational_policy and not (args.operational_check or args.run_pipeline):
-        raise OperationsError("--operational-policy требует --operational-check или --run-pipeline.")
+    policy = None
+    if args.operational_check or args.run_pipeline:
+        configured_policy = (operations.get("operational_check") or {}).get("policy")
+        raw_policy = str(args.operational_policy) if args.operational_policy else configured_policy
+        if raw_policy is not None:
+            policy = resolve_inside(root, raw_policy, "Файл правил операционной проверки")
     if args.complete_global_stage and (
         args.run_pipeline
         or args.run_commands
@@ -5172,7 +5408,6 @@ def main() -> int:
             set(),
         )
     if args.operational_check and not args.run_pipeline:
-        policy = resolve_inside(root, str(args.operational_policy), "Файл правил операционной проверки") if args.operational_policy else None
         operational_check = run_operational_check(root, corpus_root, policy)
         if operational_check.returncode:
             report = render_report(corpus_root, queues, command_results, None, adapter_results, operational_check)
@@ -5188,7 +5423,6 @@ def main() -> int:
         if not operations_path:
             raise OperationsError("Для --run-pipeline нужен параметр --operations.")
         destination_state = state_path(root, operations, args.state)
-        policy = resolve_inside(root, str(args.operational_policy), "Файл правил операционной проверки") if args.operational_policy else None
         with run_state_lock(destination_state):
             attempt_started_at = datetime.now(UTC).isoformat()
             previous_state = read_run_state(destination_state)
@@ -5212,6 +5446,13 @@ def main() -> int:
                 previous_state, initial_queues, attempt_started_at, operations
             )
             running_state["transfer_policy"] = transfer_policy
+            if not resumable or ("agent_index" not in previous_state and not agent_index_evidence_args):
+                running_state["agent_index"] = None
+            elif "agent_index" in previous_state:
+                agent_index = previous_state["agent_index"]
+                if agent_index is not None and agent_index["corpus"] != repo_relative(root, corpus_root):
+                    raise OperationsError("Сохранённое состояние агентного индекса относится к другому корпусу.")
+                running_state["agent_index"] = agent_index
             if args.agent_task_evidence:
                 packet = previous_state.get("agent_task_packet") if isinstance(previous_state, dict) else None
                 if not isinstance(packet, dict):
@@ -5260,6 +5501,10 @@ def main() -> int:
                         raise OperationsError(f"Свидетельство агентного индекса не найдено: {raw_path}")
                     agent_evidence[raw_source_id] = evidence_path
                 try:
+                    if "agent_index" in running_state and running_state["agent_index"] is None:
+                        running_state["agent_index"] = capture_agent_index_start(root, corpus_root, destination_state)
+                        # Сохранить исходные карты до первой записи исполнителей, в том числе при прерывании.
+                        write_run_state(destination_state, running_state)
                     if (
                         isinstance(previous_index_sync, dict)
                         and isinstance(
@@ -5291,6 +5536,8 @@ def main() -> int:
                         running_state["run_id"],
                         baseline_observations,
                         pre_refresh=pre_refresh,
+                        agent_index_start=running_state.get("agent_index"),
+                        stored_evidence_path=repo_relative(root, destination_state),
                     )
                     record_index_check(corpus_root, set(index_sync["checked_sources"]), index_sync["checked_at"])
                     if resumable and "impact_audit" in completed_global_stages:

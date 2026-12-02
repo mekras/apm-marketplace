@@ -476,6 +476,21 @@
     },
     {
       "script": "scripts/run-corpus-operations.py",
+      "function": "record_agent_index_evidence",
+      "reason": "Последовательность запуска, правки файлов, записи и продолжения того же прохода проверяется через CLI в tools/test-corpus-audit-regressions.py."
+    },
+    {
+      "script": "scripts/run-corpus-operations.py",
+      "function": "agent_index_checkpoint_matches",
+      "reason": "Сохранение свидетельства после проверки снимка и повторная проверка изменившегося источника покрыты в tools/test-corpus-audit-regressions.py."
+    },
+    {
+      "script": "scripts/run-corpus-operations.py",
+      "function": "agent_index_content_digest",
+      "reason": "Отделение полей проверки снимка от наблюдаемого индекса проверяется через CLI в tools/test-corpus-audit-regressions.py."
+    },
+    {
+      "script": "scripts/run-corpus-operations.py",
       "function": "validate_apply_findings",
       "reason": "Редкая специализированная ветвь контроллера покрывается аудиторскими регрессиями; контракт исполняет публичные P1-маршруты."
     }

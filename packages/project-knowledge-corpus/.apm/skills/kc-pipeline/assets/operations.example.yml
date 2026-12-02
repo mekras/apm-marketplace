@@ -158,6 +158,7 @@ adapters:
         working_directory: .
         write_paths: []
 
-# Для предзапусковой проверки можно передать отдельный файл:
-# --operational-check --operational-policy knowledge/operational-check.yml.
-# Само правило хранит только вид находки, путь и причину, но не значение секрета.
+# Раскомментируйте, если для отдельно запускаемой проверки и полного прохода
+# нужен файл правил подавления. Явный --operational-policy имеет приоритет.
+# operational_check:
+#   policy: knowledge/operational-check.yml
