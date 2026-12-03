@@ -3240,11 +3240,17 @@ def scoped_file_manifest(root: Path, scopes: list[str]) -> dict[str, str]:
     manifest: dict[str, str] = {}
     for raw_scope in scopes:
         scope = resolve_inside(root, raw_scope, "agent_route.write_scope")
-        if scope != root / raw_scope or (scope.exists() and not scope.is_dir()):
-            raise OperationsError("agent_route.write_scope должен указывать на каталог внутри проекта.")
+        if scope != root / raw_scope:
+            raise OperationsError("agent_route.write_scope не должен проходить через симлинки.")
         if not scope.exists():
             continue
-        for path in scope.rglob("*"):
+        if scope.is_file():
+            paths = (scope,)
+        elif scope.is_dir():
+            paths = scope.rglob("*")
+        else:
+            raise OperationsError("agent_route.write_scope должен указывать на обычный файл или каталог внутри проекта.")
+        for path in paths:
             if path.is_symlink():
                 try:
                     path.resolve().relative_to(root)
@@ -3360,7 +3366,10 @@ def validate_agent_index_evidence(
         or len(changed) != len(set(changed))
     ):
         raise OperationsError("Свидетельство агентного индекса должно содержать проверенные и изменённые пути.")
-    if not command_paths_allowed(set(checked), allowed_scope):
+    other_paths = (set(checked) | set(changed)).difference(allowed_scope)
+    # Отсутствующий путь мог быть каталогом, удалённым в ходе проверки.
+    directory_scopes = [path for path in allowed_scope if not (root / path).is_file()]
+    if not command_paths_allowed(other_paths, directory_scopes):
         raise OperationsError("Свидетельство агентного индекса содержит путь вне разрешённой области записи.")
     before_data = data.get("before")
     after_data = data.get("after")
