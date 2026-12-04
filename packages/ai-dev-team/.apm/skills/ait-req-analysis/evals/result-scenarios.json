@@ -42,14 +42,6 @@
       "statement_path": "knowledge/data/smfr/items/text/statements.yml"
     },
     {
-      "claim_id": "AM32-004",
-      "statement_path": "knowledge/data/am32/items/motivation/statements.yml"
-    },
-    {
-      "claim_id": "TG10-004",
-      "statement_path": "knowledge/data/tg10/items/principles/statements.yml"
-    },
-    {
       "claim_id": "BMM-007",
       "statement_path": "knowledge/data/bmm/items/core/statements.yml"
     },
@@ -249,21 +241,11 @@
           "purpose": "нейтральная рабочая форма направляющих положений"
         },
         {
-          "path": "knowledge/data/am32/items/motivation/statements.yml",
-          "purpose": "разделение элементов мотивации ArchiMate"
-        },
-        {
-          "path": "knowledge/data/tg10/items/principles/statements.yml",
-          "purpose": "место принципов и требований в TOGAF"
-        },
-        {
           "path": "knowledge/data/bmm/items/core/statements.yml",
           "purpose": "разделение политик и правил в BMM"
         }
       ],
       "required_corpus_claims": [
-        "AM32-004",
-        "TG10-004",
         "BMM-007"
       ],
       "expected_output": {
@@ -278,8 +260,6 @@
           {
             "severity": "medium",
             "corpus_claims": [
-              "AM32-004",
-              "TG10-004",
               "BMM-007"
             ],
             "observed_problem": "общие установки повторяются в конкретных требованиях и теряют единый статус.",

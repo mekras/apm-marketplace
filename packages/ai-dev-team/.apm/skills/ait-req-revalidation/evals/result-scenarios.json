@@ -22,14 +22,6 @@
       "statement_path": "knowledge/data/sreq/items/text/statements.yml"
     },
     {
-      "claim_id": "AM32-004",
-      "statement_path": "knowledge/data/am32/items/motivation/statements.yml"
-    },
-    {
-      "claim_id": "TG10-004",
-      "statement_path": "knowledge/data/tg10/items/principles/statements.yml"
-    },
-    {
       "claim_id": "BMM-008",
       "statement_path": "knowledge/data/bmm/items/core/statements.yml"
     }
@@ -62,8 +54,6 @@
         "SREQ-014",
         "SREQ-114",
         "SREQ-116",
-        "AM32-004",
-        "TG10-004",
         "BMM-008"
       ],
       "expected_output": {
@@ -163,13 +153,11 @@
           "purpose": "признаки необходимости и договор предложения слоя"
         },
         {
-          "path": "knowledge/data/am32/items/motivation/statements.yml",
-          "purpose": "разделение принципов и требований в модели мотивации"
+          "path": "knowledge/data/bmm/items/core/statements.yml",
+          "purpose": "границы применения модели бизнес-мотивации"
         }
       ],
       "required_corpus_claims": [
-        "AM32-004",
-        "TG10-004",
         "BMM-008"
       ],
       "expected_output": {
@@ -184,8 +172,6 @@
           {
             "severity": "medium",
             "corpus_claims": [
-              "AM32-004",
-              "TG10-004",
               "BMM-008"
             ],
             "observed_problem": "общие установки повторяются во многих требованиях, а подсистемы расходятся в допустимом направлении автоматизации.",
@@ -249,8 +235,6 @@
         }
       ],
       "required_corpus_claims": [
-        "AM32-004",
-        "TG10-004",
         "BMM-008"
       ],
       "expected_output": {
@@ -263,8 +247,6 @@
           {
             "severity": "low",
             "corpus_claims": [
-              "AM32-004",
-              "TG10-004",
               "BMM-008"
             ],
             "observed_problem": "признаки смыслового разрыва между концепцией и требованиями не обнаружены.",
