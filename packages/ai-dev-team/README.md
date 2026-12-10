@@ -26,14 +26,14 @@
 
 ```shell
 apm marketplace add mekras/apm-marketplace --ref master
-apm install ai-dev-team@mekras#1.6.0 --dev --target claude
+apm install ai-dev-team@mekras#1.6.1 --dev --target claude
 ```
 
 Для Codex:
 
 ```shell
 apm marketplace add mekras/apm-marketplace --ref master
-apm install ai-dev-team@mekras#1.6.0 --dev --target codex
+apm install ai-dev-team@mekras#1.6.1 --dev --target codex
 ```
 
 После установки откройте выбранный инструмент для общения с агентами в корне проекта и дайте команду:
@@ -47,6 +47,9 @@ apm install ai-dev-team@mekras#1.6.0 --dev --target codex
 ## Документация
 
 - [Принципы проекта][principles]
+  - [01. Чем проще, тем лучше][principle-01]
+  - [02. Хозяин — барин][principle-02]
+  - [03. Краткость — сестра таланта][principle-03]
 - [Обзор продукта][product-overview]
 - [Роли команды][team-roles]
 - [Требования к продукту][product-requirements]
@@ -164,6 +167,12 @@ apm update ai-dev-team@mekras --target codex
 
 [principles]:
   https://github.com/mekras/ai-dev-team/tree/HEAD/Документация/01%20Принципы
+[principle-01]:
+  https://github.com/mekras/ai-dev-team/blob/HEAD/Документация/01%20Принципы/01%20Чем%20проще,%20тем%20лучше.md
+[principle-02]:
+  https://github.com/mekras/ai-dev-team/blob/HEAD/Документация/01%20Принципы/02%20Хозяин%20—%20барин.md
+[principle-03]:
+  https://github.com/mekras/ai-dev-team/blob/HEAD/Документация/01%20Принципы/03%20Краткость%20—%20сестра%20таланта.md
 [product-overview]: https://github.com/mekras/ai-dev-team/blob/HEAD/docs/04-product/README.md
 [team-roles]: https://github.com/mekras/ai-dev-team/blob/HEAD/docs/04-product/roles.md
 [product-requirements]: https://github.com/mekras/ai-dev-team/blob/HEAD/docs/05-requirements/README.md

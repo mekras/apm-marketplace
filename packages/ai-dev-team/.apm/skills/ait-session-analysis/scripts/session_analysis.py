@@ -39,7 +39,9 @@ CODEX_ROW_TYPES = {
     "turn_context",
     "compacted",
     "inter_agent_communication_metadata",
+    "token_usage_record",
 }
+CODEX_SERVICE_RESPONSE_TYPES = {"additional_tools", "configuration_update"}
 CODEX_PAYLOAD_TYPES = {
     None,
     "task_started",
@@ -79,6 +81,15 @@ CLAUDE_ROW_TYPES = {
     "system",
     "queue-operation",
 }
+CLAUDE_SERVICE_ROW_TYPES = {
+    "api-request",
+    "api-request-blob",
+    "api-request-shape",
+    "atis-latch",
+    "cost-state",
+    "session-owner",
+    "tools-used",
+}
 CLAUDE_CONTENT_TYPES = {"text", "image", "thinking", "tool_use", "tool_result"}
 CODEX_ITEM_TYPES = {
     "Plan",
@@ -91,6 +102,7 @@ CODEX_ITEM_TYPES = {
     "ContextCompaction",
     "SubAgentActivity",
     "CollabAgentToolCall",
+    "ImageView",
 }
 SECRET_KEYS = re.compile(
     r"(?i)(?:authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|"
@@ -589,6 +601,10 @@ def codex_units(
             for row in rows
             if isinstance(row.get("payload"), dict)
             and row["payload"].get("type") not in CODEX_PAYLOAD_TYPES
+            and not (
+                row.get("type") == "response_item"
+                and row["payload"].get("type") in CODEX_SERVICE_RESPONSE_TYPES
+            )
         }
     )
     if unknown_rows or unknown_payloads:
@@ -614,16 +630,23 @@ def codex_units(
     buffer: list[str] = []
     units: list[Unit] = []
     for index, row in enumerate(rows, 1):
-        rendered = codex_event_text(row)
-        if rendered:
-            buffer.append(rendered)
         payload = row.get("payload")
         if not isinstance(payload, dict):
             continue
         event_type = payload.get("type")
+        if row.get("type") == "token_usage_record" or (
+            row.get("type") == "response_item"
+            and event_type in CODEX_SERVICE_RESPONSE_TYPES
+        ):
+            continue
+        item = payload.get("item") if event_type == "item_completed" else None
+        if isinstance(item, dict) and item.get("type") == "ImageView":
+            continue
+        rendered = codex_event_text(row)
+        if rendered:
+            buffer.append(rendered)
         completed = event_type == "task_complete"
         if event_type == "item_completed":
-            item = payload.get("item")
             completed = (
                 isinstance(item, dict)
                 and item.get("phase") == "final_answer"
@@ -720,7 +743,12 @@ def claude_units(
     max_file_bytes: int,
     expected_digest: str | None = None,
 ) -> list[Unit]:
-    rows = read_snapshot(snapshot, max_file_bytes, expected_digest)
+    # Снимки запросов к API не являются сообщениями диалога.
+    rows = [
+        row
+        for row in read_snapshot(snapshot, max_file_bytes, expected_digest)
+        if row.get("type") not in CLAUDE_SERVICE_ROW_TYPES
+    ]
     first = next((row for row in rows if "cwd" in row), None)
     if not isinstance(first, dict) or not belongs_to_project(first.get("cwd"), project):
         return []
