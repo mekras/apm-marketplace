@@ -13,7 +13,7 @@ apm marketplace add mekras/apm-marketplace --ref master
 Выполните **в корне проекта**:
 
 ```bash
-apm install ai-agent-supervisor@mekras#2.13.0 --target claude
+apm install ai-agent-supervisor@mekras#2.13.1 --target claude
 ```
 
 [Настройте проект после установки](../../Возможности/Настройка%20проекта%20для%20агентной%20разработки.md).
