@@ -10,7 +10,7 @@
 
 Используй этот файл как единый авторитетный источник трёх сквозных принципов
 организации. Другие навыки (`ait-code-construction`, `ait-code-review`,
-`ait-docs-structure-design`, `ait-docs-structure-audit`,
+`ait-docs-structure-design`, `ait-docs-refactoring`,
 `ait-docs-structure-rules`) ссылаются сюда, а не переписывают текст: у знания об
 этих принципах должно быть одно представление (это и есть DRY применительно к
 самому продукту).

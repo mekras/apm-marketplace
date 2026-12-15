@@ -129,7 +129,7 @@
           "purpose": "помогает определить место документа, соседей и перекрытие"
         },
         {
-          "path": ".apm/skills/ait-docs-structure-audit/SKILL.md",
+          "path": ".apm/skills/ait-docs-refactoring/SKILL.md",
           "purpose": "помогает проверить входные точки, дубли и навигацию"
         }
       ],
@@ -485,7 +485,7 @@
           "purpose": "помогает выбрать структуру документационного корпуса"
         },
         {
-          "path": ".apm/skills/ait-docs-structure-audit/SKILL.md",
+          "path": ".apm/skills/ait-docs-refactoring/SKILL.md",
           "purpose": "помогает проверять дубли и навигацию"
         }
       ],

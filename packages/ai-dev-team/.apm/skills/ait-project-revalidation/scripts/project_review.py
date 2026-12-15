@@ -1301,7 +1301,7 @@ def prepare_decision(
         ),
         "decision_question": required_human_text(
             args.decision_question,
-            "вопрос владельцу",
+            "вопрос человеку",
         ),
         "allowed_paths": allowed_paths,
         "verifications": verifications,

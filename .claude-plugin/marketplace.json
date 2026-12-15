@@ -30,7 +30,7 @@
     {
       "name": "ai-dev-team",
       "description": "Команда агентной разработки ПО",
-      "version": "1.6.2",
+      "version": "2.0.0",
       "category": "Productivity",
       "source": "./packages/ai-dev-team"
     }

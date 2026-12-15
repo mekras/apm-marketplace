@@ -1,0 +1,83 @@
+{
+  "skill_name": "ait-docs-refactoring",
+  "cases": [
+    {
+      "id": "ait-docs-refactoring-project-trigger",
+      "prompt": "Найди, как упростить сопровождение проектной документации, и предложи первый шаг.",
+      "should_trigger": true,
+      "rationale": "Нужно исследовать комплект и выбрать преобразование."
+    },
+    {
+      "id": "ait-docs-refactoring-guide-trigger",
+      "prompt": "Исследуй руководство и предложи, что полезнее всего перестроить.",
+      "should_trigger": true,
+      "rationale": "Шаг улучшения ещё предстоит выбрать."
+    },
+    {
+      "id": "ait-docs-refactoring-audit-trigger",
+      "prompt": "Сверь структуру документации с принятыми правилами.",
+      "should_trigger": true,
+      "rationale": "Аудит согласованной области входит в навык."
+    },
+    {
+      "id": "ait-docs-refactoring-local-trigger",
+      "prompt": "Исправь опечатку в заголовке руководства.",
+      "should_trigger": false,
+      "rationale": "Правка уже определена."
+    },
+    {
+      "id": "ait-docs-refactoring-req-trigger",
+      "prompt": "Сократи повторы в наборе требований без изменения обязательств.",
+      "should_trigger": false,
+      "rationale": "Нормативный смысл сохраняет навык рефакторинга требований."
+    },
+    {
+      "id": "ait-docs-refactoring-code-trigger",
+      "prompt": "Предложи шаг рефакторинга модуля выгрузки.",
+      "should_trigger": false,
+      "rationale": "Предмет изменения — ПО."
+    },
+    {
+      "id": "ait-docs-refactoring-documentation-structure-audit-positive-check",
+      "prompt": "Проверь текущую структуру документации и найди ошибки размещения.",
+      "should_trigger": true,
+      "rationale": "Нужна проверка существующего корпуса документации."
+    },
+    {
+      "id": "ait-docs-refactoring-documentation-structure-audit-positive-fix",
+      "prompt": "Найди проблемы в структуре docs и исправь безопасные нарушения.",
+      "should_trigger": true,
+      "rationale": "Нужно найти и выполнить структурные исправления."
+    },
+    {
+      "id": "ait-docs-refactoring-documentation-structure-audit-positive-purpose",
+      "prompt": "Проверь, помогает ли текущая структура документации понять цель проекта и найти входную точку.",
+      "should_trigger": true,
+      "rationale": "Нужна проверка существующей структуры через концепцию и находимость."
+    },
+    {
+      "id": "ait-docs-refactoring-documentation-structure-audit-positive-numbering",
+      "prompt": "Проверь, что концепция идёт первым разделом, а папки docs пронумерованы по приоритету.",
+      "should_trigger": true,
+      "rationale": "Нужна проверка структуры документации и нумерации разделов."
+    },
+    {
+      "id": "ait-docs-refactoring-documentation-structure-audit-negative-design",
+      "prompt": "Спроектируй структуру документации для нового продукта.",
+      "should_trigger": false,
+      "rationale": "Это выбор структуры с нуля, а не проверка существующей."
+    },
+    {
+      "id": "ait-docs-refactoring-documentation-structure-audit-negative-style",
+      "prompt": "Проверь текст одного руководства на ясность и стиль.",
+      "should_trigger": false,
+      "rationale": "Нет задачи проверить структуру корпуса документации."
+    },
+    {
+      "id": "ait-docs-refactoring-documentation-structure-audit-negative-concept",
+      "prompt": "Проверь концепцию проекта: есть ли проблема, цель, способ достижения и итог.",
+      "should_trigger": false,
+      "rationale": "Это проверка исходной проектной документации, а не структуры корпуса."
+    }
+  ]
+}

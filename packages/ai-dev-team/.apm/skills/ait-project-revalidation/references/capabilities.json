@@ -294,10 +294,10 @@
       ]
     },
     {
-      "id": "skill-ait-docs-structure-audit",
+      "id": "skill-ait-docs-refactoring",
       "kind": "skill",
-      "name": "ait-docs-structure-audit",
-      "purpose": "Проверка структуры документации",
+      "name": "ait-docs-refactoring",
+      "purpose": "Проверка структуры документации и выбор шага улучшения",
       "participation": "check",
       "stage": "assurance",
       "applicability": "model",
