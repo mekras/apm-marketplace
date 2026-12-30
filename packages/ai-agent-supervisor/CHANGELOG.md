@@ -7,6 +7,10 @@
 
 ## [Невыпущено]
 
+## [2.13.2] - 2026-12-28
+
+- Навык «Тексты для человека» учит сохранять точные термины, объяснять незнакомые понятия через действия и примеры, объединять повторы и обходиться без лишнего пересказа диаграмм и таблиц. При сокращении агент проверяет, не потерялись ли существенные условия, риски и неопределённость.
+
 ## [2.13.1] - 2026-12-14
 
 - При вычитке документов, аудите правил и разборе сбоев агент задаёт уточняющие вопросы человеку без предположений о его должности или роли в проекте.
@@ -1936,7 +1940,8 @@
 [2.6.22]: https://github.com/mekras/ai-agent-supervisor/compare/2.6.21...2.6.22
 [2.6.21]: https://github.com/mekras/ai-agent-supervisor/compare/2.6.20...2.6.21
 [2.6.20]: https://github.com/mekras/ai-agent-supervisor/compare/2.6.19...2.6.20
-[Невыпущено]: https://github.com/mekras/ai-agent-supervisor/compare/2.13.1...HEAD
+[Невыпущено]: https://github.com/mekras/ai-agent-supervisor/compare/2.13.2...HEAD
+[2.13.2]: https://github.com/mekras/ai-agent-supervisor/compare/2.13.1...2.13.2
 [2.13.1]: https://github.com/mekras/ai-agent-supervisor/compare/2.13.0...2.13.1
 [2.13.0]: https://github.com/mekras/ai-agent-supervisor/compare/2.12.3...2.13.0
 [2.12.3]: https://github.com/mekras/ai-agent-supervisor/compare/2.12.2...2.12.3
