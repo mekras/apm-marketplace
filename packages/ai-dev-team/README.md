@@ -26,14 +26,14 @@
 
 ```shell
 apm marketplace add mekras/apm-marketplace --ref master
-apm install ai-dev-team@mekras#2.0.2 --dev --target claude
+apm install ai-dev-team@mekras#2.0.3 --dev --target claude
 ```
 
 Для Codex:
 
 ```shell
 apm marketplace add mekras/apm-marketplace --ref master
-apm install ai-dev-team@mekras#2.0.2 --dev --target codex
+apm install ai-dev-team@mekras#2.0.3 --dev --target codex
 ```
 
 После установки откройте выбранный инструмент для общения с агентами в корне проекта и дайте команду:
@@ -130,18 +130,20 @@ apm install ai-dev-team@mekras#2.0.2 --dev --target codex
 
 ## Обновление продукта
 
-Когда выходит новая версия продукта, сначала обновите зависимость для того же клиента, который выбрали при подключении.
+В корне проекта выполните команду для того же клиента, который выбрали
+при подключении. После `#` укажите номер нужной версии. В примерах ниже
+используется версия `2.0.3`.
 
 Для Claude:
 
 ```shell
-apm update ai-dev-team@mekras --target claude
+apm install ai-dev-team@mekras#2.0.3 --dev --target claude
 ```
 
 Для Codex:
 
 ```shell
-apm update ai-dev-team@mekras --target codex
+apm install ai-dev-team@mekras#2.0.3 --dev --target codex
 ```
 
 Затем в корне проекта дайте агенту команду:
